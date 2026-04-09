@@ -34,7 +34,19 @@ export function MemoryVault() {
           <div style={{ display:'flex', flexDirection:'column', gap:14 }}>
             {memories.map(m => (
               <div key={m.id} className="card" style={{ overflow:'hidden', padding:0 }}>
-                {m.image_url && <img src={m.image_url} alt={m.title} style={{ width:'100%', height:200, objectFit:'cover' }} />}
+                <div style={{ position: 'relative' }}>
+                  {m.image_url && (
+                    <img 
+                      src={m.image_url} 
+                      alt={m.title} 
+                      style={{ width:'100%', height:200, objectFit:'cover' }} 
+                      onContextMenu={e => !m.allow_download && e.preventDefault()}
+                    />
+                  )}
+                  {!m.allow_download && (
+                    <div style={{ position: 'absolute', inset: 0, cursor: 'not-allowed' }} title="Saving media is disabled by partner" />
+                  )}
+                </div>
                 <div style={{ padding:16 }}>
                   <div style={{ display:'flex', justifyContent:'space-between', alignItems:'flex-start' }}>
                     <div>

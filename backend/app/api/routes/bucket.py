@@ -1,10 +1,13 @@
 from fastapi import APIRouter, HTTPException, Depends
 from datetime import datetime
-from bson import ObjectId
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.future import select
+from sqlalchemy import delete, update
+from app.models.orm import User, BucketItem
 from app.core.security import get_current_user
-from app.core.database import db
+from app.core.database import get_db
 from pydantic import BaseModel
-from typing import Optional
+from typing import Optional, List
 
 router = APIRouter(prefix="/bucket", tags=["Bucket"])
 
@@ -17,47 +20,49 @@ class BucketCreate(BaseModel):
 class BucketUpdate(BaseModel):
     completed: bool
 
-def serialize(doc):
-    if doc:
-        doc["id"] = str(doc.pop("_id"))
-    return doc
-
 @router.post("/")
-async def create_item(data: BucketCreate, cu=Depends(get_current_user)):
-    if not cu.get("couple_space_id"):
+async def create_item(data: BucketCreate, cu: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    if not cu.couple_space_id:
         raise HTTPException(403, "Not connected.")
-    doc = {
-        "couple_space_id": cu["couple_space_id"],
-        "created_by": cu["_id"],
-        "created_by_name": cu["name"],
-        "title": data.title,
-        "description": data.description,
-        "emoji": data.emoji,
-        "category": data.category,
-        "completed": False,
-        "completed_at": None,
-        "created_at": datetime.utcnow(),
-    }
-    result = await db.bucket_list.insert_one(doc)
-    doc["id"] = str(result.inserted_id)
-    return doc
+        
+    new_item = BucketItem(
+        couple_space_id=cu.couple_space_id,
+        created_by=cu.id,
+        created_by_name=cu.name,
+        title=data.title,
+        description=data.description,
+        emoji=data.emoji,
+        category=data.category,
+    )
+    db.add(new_item)
+    await db.commit()
+    await db.refresh(new_item)
+    return new_item
 
 @router.get("/")
-async def get_items(cu=Depends(get_current_user)):
-    if not cu.get("couple_space_id"):
+async def get_items(cu: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    if not cu.couple_space_id:
         raise HTTPException(403, "Not connected.")
-    docs = await db.bucket_list.find(
-        {"couple_space_id": cu["couple_space_id"]}
-    ).sort("created_at", -1).to_list(100)
-    return [serialize(d) for d in docs]
+        
+    result = await db.execute(
+        select(BucketItem)
+        .filter(BucketItem.couple_space_id == cu.couple_space_id)
+        .order_by(BucketItem.created_at.desc())
+    )
+    return result.scalars().all()
 
 @router.put("/{item_id}")
-async def toggle_item(item_id: str, data: BucketUpdate, cu=Depends(get_current_user)):
-    update = {"completed": data.completed, "completed_at": datetime.utcnow() if data.completed else None}
-    await db.bucket_list.update_one({"_id": ObjectId(item_id)}, {"$set": update})
+async def toggle_item(item_id: str, data: BucketUpdate, cu: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    await db.execute(
+        update(BucketItem)
+        .filter(BucketItem.id == item_id)
+        .values(completed=data.completed, completed_at=datetime.utcnow() if data.completed else None)
+    )
+    await db.commit()
     return {"ok": True}
 
 @router.delete("/{item_id}")
-async def delete_item(item_id: str, cu=Depends(get_current_user)):
-    await db.bucket_list.delete_one({"_id": ObjectId(item_id)})
+async def delete_item(item_id: str, cu: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    await db.execute(delete(BucketItem).filter(BucketItem.id == item_id))
+    await db.commit()
     return {"ok": True}

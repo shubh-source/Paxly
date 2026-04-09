@@ -7,6 +7,8 @@ class UserCreate(BaseModel):
     name: str
     email: EmailStr
     password: str
+    role: Optional[str] = "user"
+    business_category: Optional[str] = None # theatre | restaurant | cafe
 
 class UserLogin(BaseModel):
     email: EmailStr
@@ -19,9 +21,11 @@ class UserOut(BaseModel):
     id: str
     name: str
     email: str
+    role: str
     couple_space_id: Optional[str] = None
     partner_id: Optional[str] = None
     is_premium: bool = False
+    business_category: Optional[str] = None
     created_at: datetime
 
 # ── Auth ──────────────────────────────────────────────────────
@@ -50,6 +54,10 @@ class MessageOut(BaseModel):
     text: Optional[str] = ""
     media_url: Optional[str] = None
     reactions: Dict[str, str] = {}
+    is_once_view: bool = False
+    view_limit: int = 1
+    views_used: int = 0
+    is_compromised: bool = False
     timestamp: datetime
 
 class ReactionAdd(BaseModel):
@@ -83,6 +91,7 @@ class MemoryOut(BaseModel):
     date: str
     created_by: str
     created_by_name: str
+    allow_download: bool = True
     created_at: datetime
 
 # ── Place ─────────────────────────────────────────────────────
@@ -108,6 +117,33 @@ class AIRequest(BaseModel):
 class AIResponse(BaseModel):
     reply: str
 
+# ── AI Counseling Lab ──────────────────────────────────────────
+class AISessionStart(BaseModel):
+    days: int
+
+class AIInterviewRequest(BaseModel):
+    session_id: str
+    message: str
+
+class AIAnalysisReport(BaseModel):
+    pros: List[str]
+    cons: List[str]
+    core_issue: str
+    resolution: str
+    summary: str
+
+# ── Love Website Builder ─────────────────────────────────────
+class WebsiteGenerateRequest(BaseModel):
+    prompt: str
+    music_url: Optional[str] = None
+
+class WebsiteBlueprint(BaseModel):
+    theme_name: str
+    colors: dict # primary, secondary, bg, text, accent
+    font_pair: dict # heading, body
+    animations: str # subtle, energetic, romantic, cinematic
+    blocks: List[dict] # { type: 'hero'|'timeline'|'letter', content: {} }
+
 # ── WebRTC / Calls ────────────────────────────────────────────
 class CallOffer(BaseModel):
     sdp: str
@@ -122,3 +158,30 @@ class IceCandidate(BaseModel):
     candidate: str
     sdpMLineIndex: Optional[int] = None
     sdpMid: Optional[str] = None
+
+# ── Theatre Partner ───────────────────────────────────────────
+class TheatreCreate(BaseModel):
+    name: str
+    city: str
+    address: str
+    latitude: float
+    longitude: float
+    description: str
+    capacity: int
+    price_per_hour: float
+    amenities: List[str] = []
+    slots: List[str] = []
+    contact_phone: str
+    contact_email: str
+    contact_whatsapp: str
+
+class TheatreUpdate(BaseModel):
+    name: Optional[str] = None
+    city: Optional[str] = None
+    address: Optional[str] = None
+    description: Optional[str] = None
+    price_per_hour: Optional[float] = None
+    active: Optional[bool] = None
+
+class BookingStatusUpdate(BaseModel):
+    status: str # confirmed | declined

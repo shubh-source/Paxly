@@ -59,8 +59,15 @@ class WSService {
   }
 
   // Chat
-  sendMessage(text, messageType = 'text', mediaUrl = null) {
-    this.send({ type: 'chat_message', text, message_type: messageType, media_url: mediaUrl });
+  sendMessage(text, messageType = 'text', mediaUrl = null, isOnceView = false, viewLimit = 1) {
+    this.send({ 
+      type: 'chat_message', 
+      text, 
+      message_type: messageType, 
+      media_url: mediaUrl,
+      is_once_view: isOnceView,
+      view_limit: viewLimit
+    });
   }
 
   sendTyping(isTyping) {

@@ -1,87 +1,103 @@
 from fastapi import APIRouter, HTTPException, Depends, UploadFile, File, Form
 from datetime import datetime
-from bson import ObjectId
-from typing import Optional
-import aiofiles, os, uuid
-from app.models.schemas import MemoryCreate
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.future import select
+from sqlalchemy import delete
+from app.models.schemas import MemoryOut
+from app.models.orm import User, Memory, CoupleSpace
 from app.core.security import get_current_user
-from app.core.database import db
+from app.core.database import get_db
 from app.core.config import settings
+import aiofiles, os, uuid
 
 router = APIRouter(prefix="/memories", tags=["Memories"])
 
-def ensure_space(cu):
-    if not cu.get("couple_space_id"):
-        raise HTTPException(403, "No couple space.")
-    return cu["couple_space_id"]
+def ensure_space(cu: User):
+    if not cu.couple_space_id:
+        raise HTTPException(403, "No couple space. Connect with partner first.")
+    return cu.couple_space_id
 
-def fmt(m, name):
-    return {
-        "id": str(m["_id"]),
-        "title": m["title"],
-        "description": m.get("description", ""),
-        "image_url": m.get("image_url"),
-        "date": m["date"],
-        "created_by": m["created_by"],
-        "created_by_name": name,
-        "created_at": m["created_at"].isoformat(),
-    }
-
-@router.get("/")
-async def list_memories(cu=Depends(get_current_user)):
+@router.get("/", response_model=list[MemoryOut])
+async def get_memories(cu: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
     space_id = ensure_space(cu)
-    cursor = db.memories.find({"couple_space_id": space_id}, sort=[("date", -1)])
-    mems = await cursor.to_list(100)
-    result = []
-    cache = {}
-    for m in mems:
-        uid = m["created_by"]
-        if uid not in cache:
-            u = await db.users.find_one({"_id": uid})
-            cache[uid] = u["name"] if u else "Unknown"
-        result.append(fmt(m, cache[uid]))
-    return result
+    result = await db.execute(
+        select(Memory)
+        .filter(Memory.couple_space_id == space_id)
+        .order_by(Memory.date.desc())
+    )
+    mems = result.scalars().all()
+    
+    # Fetch privacy setting
+    space_res = await db.execute(select(CoupleSpace).filter(CoupleSpace.id == space_id))
+    space = space_res.scalars().first()
+    allow_download = space.allow_media_save if space else True
 
-@router.post("/")
+    for m in mems:
+        if m.created_by not in users_cache:
+            u_res = await db.execute(select(User).filter(User.id == m.created_by))
+            u = u_res.scalars().first()
+            users_cache[m.created_by] = u.name if u else "Unknown"
+            
+        res_list.append(MemoryOut(
+            id=str(m.id),
+            title=m.title,
+            description=m.description,
+            image_url=m.image_url,
+            date=m.date,
+            created_by=m.created_by,
+            created_by_name=users_cache[m.created_by],
+            allow_download=allow_download,
+            created_at=m.created_at
+        ))
+    return res_list
+
+@router.post("/", response_model=MemoryOut)
 async def create_memory(
     title: str = Form(...),
     description: str = Form(""),
-    date: str = Form(...),
-    image: Optional[UploadFile] = File(None),
-    cu=Depends(get_current_user)
+    date: str = Form(...), # YYYY-MM-DD
+    image: UploadFile = File(None),
+    cu: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db)
 ):
     space_id = ensure_space(cu)
     image_url = None
-
     if image:
         ext = image.filename.split(".")[-1].lower()
-        if ext not in ["jpg", "jpeg", "png", "webp"]:
-            raise HTTPException(400, "Only image files allowed.")
         filename = f"{uuid.uuid4()}.{ext}"
         path = os.path.join(settings.MEDIA_DIR, "memories", filename)
         os.makedirs(os.path.dirname(path), exist_ok=True)
         async with aiofiles.open(path, "wb") as f:
-            content = await image.read()
-            await f.write(content)
+            while chunk := await image.read(1024 * 1024):
+                await f.write(chunk)
         image_url = f"{settings.BACKEND_URL}/media/memories/{filename}"
 
-    doc = {
-        "_id": str(ObjectId()),
-        "couple_space_id": space_id,
-        "title": title.strip(),
-        "description": description.strip(),
-        "image_url": image_url,
-        "date": date,
-        "created_by": cu["_id"],
-        "created_at": datetime.utcnow(),
-    }
-    await db.memories.insert_one(doc)
-    return fmt(doc, cu["name"])
+    new_mem = Memory(
+        couple_space_id=space_id,
+        title=title,
+        description=description,
+        date=date,
+        image_url=image_url,
+        created_by=cu.id
+    )
+    db.add(new_mem)
+    await db.commit()
+    await db.refresh(new_mem)
+    
+    return MemoryOut(
+        id=str(new_mem.id),
+        title=new_mem.title,
+        description=new_mem.description,
+        image_url=new_mem.image_url,
+        date=new_mem.date,
+        created_by=new_mem.created_by,
+        created_by_name=cu.name,
+        created_at=new_mem.created_at
+    )
 
 @router.delete("/{memory_id}")
-async def delete_memory(memory_id: str, cu=Depends(get_current_user)):
+async def delete_memory(memory_id: str, cu: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
     space_id = ensure_space(cu)
-    result = await db.memories.delete_one({"_id": memory_id, "couple_space_id": space_id})
-    if result.deleted_count == 0:
-        raise HTTPException(404, "Memory not found.")
+    await db.execute(delete(Memory).filter(Memory.id == memory_id, Memory.couple_space_id == space_id))
+    await db.commit()
     return {"ok": True}

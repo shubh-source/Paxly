@@ -1,10 +1,13 @@
-from fastapi import APIRouter, HTTPException, Depends, UploadFile, File
+from fastapi import APIRouter, HTTPException, Depends
 from datetime import datetime
-from bson import ObjectId
-import stripe, os, shutil, uuid
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.future import select
+from sqlalchemy import delete, or_
+import stripe, uuid
 from app.core.security import get_current_user
-from app.core.database import db
+from app.core.database import get_db
 from app.core.config import settings
+from app.models.orm import User, Product, Order, Wishlist
 from pydantic import BaseModel
 from typing import Optional, List
 
@@ -14,17 +17,12 @@ def get_stripe():
     stripe.api_key = settings.STRIPE_SECRET_KEY
     return stripe
 
-def serialize(doc):
-    if doc:
-        doc["id"] = str(doc.pop("_id"))
-    return doc
-
 # ── Product Models ─────────────────────────
 class ProductCreate(BaseModel):
     name: str
     description: str
-    price: float  # in INR/USD
-    category: str  # flowers, chocolates, clothes, accessories, gifts
+    price: float
+    category: str
     emoji: Optional[str] = "🎁"
     stock: Optional[int] = 100
     images: Optional[List[str]] = []
@@ -38,126 +36,86 @@ class OrderCreate(BaseModel):
 
 # ── Products ───────────────────────────────
 @router.get("/products")
-async def get_products(category: Optional[str] = None, cu=Depends(get_current_user)):
-    query = {"active": True}
+async def get_products(category: Optional[str] = None, db: AsyncSession = Depends(get_db)):
+    query = select(Product).filter(Product.active == True)
     if category:
-        query["category"] = category
-    docs = await db.products.find(query).sort("created_at", -1).to_list(100)
-    return [serialize(d) for d in docs]
+        query = query.filter(Product.category == category)
+    result = await db.execute(query.order_by(Product.created_at.desc()))
+    return result.scalars().all()
 
 @router.get("/products/{product_id}")
-async def get_product(product_id: str, cu=Depends(get_current_user)):
-    doc = await db.products.find_one({"_id": ObjectId(product_id)})
-    if not doc:
+async def get_product(product_id: str, db: AsyncSession = Depends(get_db)):
+    result = await db.execute(select(Product).filter(Product.id == product_id))
+    p = result.scalars().first()
+    if not p:
         raise HTTPException(404, "Product not found.")
-    return serialize(doc)
+    return p
 
 # ── Admin: Add Product ─────────────────────
 @router.post("/admin/products")
-async def add_product(data: ProductCreate, cu=Depends(get_current_user)):
-    doc = {
+async def add_product(data: ProductCreate, cu: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    new_product = Product(
+        id=str(uuid.uuid4()),
         **data.dict(),
-        "active": True,
-        "created_at": datetime.utcnow(),
-        "created_by": cu["_id"],
-    }
-    result = await db.products.insert_one(doc)
-    doc["id"] = str(result.inserted_id)
-    return doc
+        created_by=cu.id
+    )
+    db.add(new_product)
+    await db.commit()
+    await db.refresh(new_product)
+    return new_product
 
-@router.put("/admin/products/{product_id}")
-async def update_product(product_id: str, data: dict, cu=Depends(get_current_user)):
-    await db.products.update_one({"_id": ObjectId(product_id)}, {"$set": data})
-    return {"ok": True}
-
-@router.delete("/admin/products/{product_id}")
-async def delete_product(product_id: str, cu=Depends(get_current_user)):
-    await db.products.update_one({"_id": ObjectId(product_id)}, {"$set": {"active": False}})
-    return {"ok": True}
-
-# ── Stripe Payment ─────────────────────────
-@router.post("/create-payment-intent")
-async def create_payment_intent(data: OrderCreate, cu=Depends(get_current_user)):
-    if not settings.STRIPE_SECRET_KEY:
-        raise HTTPException(503, "Payment not configured.")
-    product = await db.products.find_one({"_id": ObjectId(data.product_id)})
-    if not product:
+@router.post("/orders")
+async def place_order(data: OrderCreate, cu: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    result = await db.execute(select(Product).filter(Product.id == data.product_id))
+    p = result.scalars().first()
+    if not p:
         raise HTTPException(404, "Product not found.")
     
-    s = get_stripe()
-    amount = int(product["price"] * data.quantity * 100)  # cents/paise
-    
-    intent = s.PaymentIntent.create(
-        amount=amount,
-        currency="inr",
-        metadata={
-            "product_id": data.product_id,
-            "buyer_id": cu["_id"],
-            "couple_space_id": cu.get("couple_space_id", ""),
-            "is_surprise": str(data.is_surprise),
-        }
+    order_id = str(uuid.uuid4())[:8].upper()
+    new_order = Order(
+        id=order_id,
+        couple_space_id=cu.couple_space_id,
+        buyer_id=cu.id,
+        buyer_name=cu.name,
+        product_id=p.id,
+        product_name=p.name,
+        product_emoji=p.emoji,
+        quantity=data.quantity,
+        amount=p.price * data.quantity,
+        delivery_address=data.delivery_address,
+        gift_message=data.gift_message,
+        is_surprise=data.is_surprise,
     )
-    
-    # Save pending order
-    order = {
-        "couple_space_id": cu.get("couple_space_id"),
-        "buyer_id": cu["_id"],
-        "buyer_name": cu["name"],
-        "product_id": data.product_id,
-        "product_name": product["name"],
-        "product_emoji": product.get("emoji", "🎁"),
-        "quantity": data.quantity,
-        "amount": product["price"] * data.quantity,
-        "delivery_address": data.delivery_address,
-        "gift_message": data.gift_message,
-        "is_surprise": data.is_surprise,
-        "status": "pending",
-        "payment_intent_id": intent.id,
-        "created_at": datetime.utcnow(),
-    }
-    await db.orders.insert_one(order)
-    
-    return {"client_secret": intent.client_secret, "amount": amount}
-
-@router.post("/confirm-order/{payment_intent_id}")
-async def confirm_order(payment_intent_id: str, cu=Depends(get_current_user)):
-    s = get_stripe()
-    intent = s.PaymentIntent.retrieve(payment_intent_id)
-    if intent.status == "succeeded":
-        await db.orders.update_one(
-            {"payment_intent_id": payment_intent_id},
-            {"$set": {"status": "confirmed", "confirmed_at": datetime.utcnow()}}
-        )
-        return {"ok": True, "status": "confirmed"}
-    raise HTTPException(400, "Payment not completed.")
+    db.add(new_order)
+    await db.commit()
+    await db.refresh(new_order)
+    return new_order
 
 @router.get("/orders")
-async def get_orders(cu=Depends(get_current_user)):
-    docs = await db.orders.find(
-        {"buyer_id": cu["_id"]}
-    ).sort("created_at", -1).to_list(50)
-    return [serialize(d) for d in docs]
+async def get_orders(cu: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    query = select(Order).filter(or_(Order.buyer_id == cu.id, Order.couple_space_id == cu.couple_space_id))
+    result = await db.execute(query.order_by(Order.created_at.desc()))
+    return result.scalars().all()
 
-# ── Wishlist ───────────────────────────────
 @router.post("/wishlist/{product_id}")
-async def add_to_wishlist(product_id: str, cu=Depends(get_current_user)):
-    await db.wishlists.update_one(
-        {"user_id": cu["_id"], "product_id": product_id},
-        {"$set": {"user_id": cu["_id"], "product_id": product_id, "added_at": datetime.utcnow()}},
-        upsert=True
-    )
+async def add_wishlist(product_id: str, cu: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    new_item = Wishlist(user_id=cu.id, product_id=product_id)
+    db.add(new_item)
+    await db.commit()
     return {"ok": True}
 
 @router.delete("/wishlist/{product_id}")
-async def remove_wishlist(product_id: str, cu=Depends(get_current_user)):
-    await db.wishlists.delete_one({"user_id": cu["_id"], "product_id": product_id})
+async def remove_wishlist(product_id: str, cu: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    await db.execute(delete(Wishlist).filter(Wishlist.user_id == cu.id, Wishlist.product_id == product_id))
+    await db.commit()
     return {"ok": True}
 
 @router.get("/wishlist")
-async def get_wishlist(cu=Depends(get_current_user)):
-    items = await db.wishlists.find({"user_id": cu["_id"]}).to_list(50)
-    product_ids = [ObjectId(i["product_id"]) for i in items]
+async def get_wishlist(cu: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    result = await db.execute(select(Wishlist).filter(Wishlist.user_id == cu.id))
+    items = result.scalars().all()
+    product_ids = [i.product_id for i in items]
     if not product_ids:
         return []
-    products = await db.products.find({"_id": {"$in": product_ids}}).to_list(50)
-    return [serialize(p) for p in products]
+    result = await db.execute(select(Product).filter(Product.id.in_(product_ids)))
+    return result.scalars().all()

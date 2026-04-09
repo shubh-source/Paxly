@@ -1,6 +1,6 @@
-import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import axios from 'axios';
+import GiftReveal from '../../components/ui/GiftReveal';
 
 const api = axios.create({ baseURL: '/api' });
 api.interceptors.request.use(cfg => {
@@ -38,6 +38,13 @@ export default function LoveNotes() {
   const deleteNote = async (id) => {
     await api.delete(`/notes/${id}`);
     setNotes(n => n.filter(x => x.id !== id));
+  };
+
+  const openNote = async (id) => {
+    try {
+      await api.post(`/notes/${id}/open`);
+      setNotes(prev => prev.map(n => n.id === id ? { ...n, is_opened: true } : n));
+    } catch {}
   };
 
   return (
@@ -86,8 +93,15 @@ export default function LoveNotes() {
         ) : (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
             {notes.map(note => (
-              <div key={note.id} className="card" style={{ position: 'relative', borderLeft: '3px solid var(--accent)' }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 8 }}>
+              <div key={note.id} className="card" style={{ position: 'relative', borderLeft: '3px solid var(--accent)', minHeight: 100 }}>
+                {(!note.is_opened && note.created_by !== localStorage.getItem('ros_user_id')) && (
+                  <GiftReveal 
+                    variant="inline" 
+                    title="You've got a note!" 
+                    onOpen={() => openNote(note.id)} 
+                  />
+                )}
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 8, visibility: (!note.is_opened && note.created_by !== localStorage.getItem('ros_user_id')) ? 'hidden' : 'visible' }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                     <span style={{ fontSize: '1.4rem' }}>{note.mood}</span>
                     <span style={{ fontSize: '0.82rem', color: 'var(--accent)', fontWeight: 500 }}>{note.from_name}</span>
@@ -97,7 +111,7 @@ export default function LoveNotes() {
                     <button onClick={() => deleteNote(note.id)} style={{ background: 'none', border: 'none', color: 'var(--muted)', cursor: 'pointer', fontSize: '0.9rem' }}>×</button>
                   </div>
                 </div>
-                <p style={{ margin: 0, lineHeight: 1.7, fontSize: '0.95rem' }}>{note.content}</p>
+                <p style={{ margin: 0, lineHeight: 1.7, fontSize: '0.95rem', visibility: (!note.is_opened && note.created_by !== localStorage.getItem('ros_user_id')) ? 'hidden' : 'visible' }}>{note.content}</p>
               </div>
             ))}
           </div>

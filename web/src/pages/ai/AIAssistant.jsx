@@ -40,14 +40,17 @@ export default function AIAssistant() {
 
       <div style={{ flex:1, overflowY:'auto', padding:'14px 16px' }}>
         {msgs.length === 0 && (
-          <div style={{ textAlign:'center', marginTop:36, marginBottom:24 }}>
-            <div style={{ fontSize:'2.4rem', marginBottom:10 }}>✨</div>
-            <h3 style={{ marginBottom:6 }}>Relationship Assistant</h3>
-            <p style={{ marginBottom:24 }}>Ask anything about communication and connection.</p>
+            <Link to="/ai/lab" className="btn btn-p" style={{ marginBottom: 16, padding: '14px', borderRadius: 16, textDecoration: 'none', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 10 }}>
+              <span style={{ fontSize: '1.4rem' }}>✨</span>
+              <div style={{ textAlign: 'left' }}>
+                <div style={{ fontWeight: 700, fontSize: '0.95rem' }}>Start Relationship Workshop</div>
+                <div style={{ fontSize: '0.75rem', opacity: 0.8 }}>Deep analysis & conflict resolution</div>
+              </div>
+            </Link>
+
             <div style={{ display:'flex', flexDirection:'column', gap:8 }}>
               {QUICK.map(q => <button key={q} onClick={() => send(q)} className="btn btn-s" style={{ fontSize:'0.84rem', justifyContent:'flex-start' }}>{q}</button>)}
             </div>
-          </div>
         )}
         {msgs.map((m,i) => (
           <div key={i} style={{ marginBottom:14, display:'flex', flexDirection:'column', alignItems: m.role==='user'?'flex-end':'flex-start' }}>

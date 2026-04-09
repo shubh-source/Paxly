@@ -85,4 +85,13 @@ export const getCategories = () =>
 export const askAI = (messages) =>
   api.post('/ai/chat', { messages }).then(r => r.data);
 
+export const startAISession = (days) =>
+  api.post('/ai/session/start', { days }).then(r => r.data);
+
+export const sendAIInterviewMessage = (session_id, message) =>
+  api.post('/ai/session/interview', { session_id, message }).then(r => r.data);
+
+export const finishAIInterview = (session_id, pov) =>
+  api.post('/ai/session/finish-interview', null, { params: { session_id, pov } }).then(r => r.data);
+
 export default api;

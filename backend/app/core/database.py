@@ -1,26 +1,26 @@
-from motor.motor_asyncio import AsyncIOMotorClient
+from sqlalchemy.ext.asyncio import create_async_engine, AsyncSession, async_sessionmaker
+from sqlalchemy.orm import declarative_base
 from app.core.config import settings
+import ssl
 
-class Database:
-    client: AsyncIOMotorClient = None
+# PostgreSQL connection string from settings
+DATABASE_URL = settings.DATABASE_URL
 
-database = Database()
+engine = create_async_engine(DATABASE_URL, echo=False)
+AsyncSessionLocal = async_sessionmaker(engine, expire_on_commit=False, class_=AsyncSession)
+Base = declarative_base()
 
 async def connect_db():
-    database.client = AsyncIOMotorClient(settings.MONGODB_URL)
-    print(f"✅ Connected to MongoDB: {settings.DATABASE_NAME}")
+    # In a real app, we might want to check connection here
+    print(f"✅ Connected to PostgreSQL (via SQLAlchemy)")
 
 async def close_db():
-    if database.client:
-        database.client.close()
-        print("🔌 MongoDB connection closed")
+    await engine.dispose()
+    print("🔌 PostgreSQL connection closed")
 
-def get_db():
-    return database.client[settings.DATABASE_NAME]
+async def get_db():
+    async with AsyncSessionLocal() as session:
+        yield session
 
-# Shortcut — use db.users, db.messages, etc. anywhere
-class DBProxy:
-    def __getattr__(self, name):
-        return get_db()[name]
-
-db = DBProxy()
+# Note: The old 'db' proxy is removed as SQLAlchemy requires explicit sessions.
+# Routes will be updated to use Depends(get_db).

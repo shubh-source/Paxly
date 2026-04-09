@@ -2,6 +2,7 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { AuthProvider, useAuth } from './context/AuthContext';
+import AppGuard from './components/security/AppGuard';
 import './index.css';
 
 import Welcome        from './pages/auth/Welcome';
@@ -18,6 +19,9 @@ import AddMemory      from './pages/memories/AddMemory';
 import Explore        from './pages/explore/Explore';
 import PlaceDetail    from './pages/explore/PlaceDetail';
 import AIAssistant    from './pages/ai/AIAssistant';
+import AILab          from './pages/ai/AILab';
+import VibeEditor     from './pages/website/VibeEditor';
+import VibeViewer     from './pages/website/VibeViewer';
 import Profile        from './pages/profile/Profile';
 import Settings       from './pages/profile/Settings';
 import VoiceNotes    from './pages/voice/VoiceNotes';
@@ -47,8 +51,9 @@ createRoot(document.getElementById('root')).render(
   <StrictMode>
     <BrowserRouter>
       <AuthProvider>
-        <Routes>
-          <Route path="/"         element={<Navigate to="/welcome" replace />} />
+        <AppGuard>
+          <Routes>
+            <Route path="/"         element={<Navigate to="/welcome" replace />} />
           <Route path="/welcome"  element={<PublicRoute><Welcome /></PublicRoute>} />
           <Route path="/signup"   element={<PublicRoute><Signup /></PublicRoute>} />
           <Route path="/login"    element={<PublicRoute><Login /></PublicRoute>} />
@@ -65,6 +70,7 @@ createRoot(document.getElementById('root')).render(
           <Route path="/explore"    element={<Guard needsPartner><Explore /></Guard>} />
           <Route path="/explore/:id" element={<Guard needsPartner><PlaceDetail /></Guard>} />
           <Route path="/ai"         element={<Guard needsPartner><AIAssistant /></Guard>} />
+          <Route path="/ai/lab"     element={<Guard needsPartner><AILab /></Guard>} />
           <Route path="/profile"    element={<Guard needsPartner><Profile /></Guard>} />
           <Route path="/settings"   element={<Guard needsPartner><Settings /></Guard>} />
 
@@ -77,8 +83,14 @@ createRoot(document.getElementById('root')).render(
           <Route path="/voice"         element={<Guard needsPartner><VoiceNotes /></Guard>} />
           <Route path="/shop/success"  element={<Guard needsPartner><OrderSuccess /></Guard>} />
 
-          <Route path="*" element={<Navigate to="/welcome" replace />} />
-        </Routes>
+          <Route path="/ai/lab"     element={<Guard needsPartner><AILab /></Guard>} />
+          
+          <Route path="/website/vibe" element={<Guard needsPartner><VibeEditor /></Guard>} />
+          <Route path="/website/:id"   element={<Guard needsPartner><VibeViewer /></Guard>} />
+
+            <Route path="*" element={<Navigate to="/welcome" replace />} />
+          </Routes>
+        </AppGuard>
       </AuthProvider>
     </BrowserRouter>
   </StrictMode>

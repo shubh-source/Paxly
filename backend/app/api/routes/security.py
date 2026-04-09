@@ -1,9 +1,14 @@
 from fastapi import APIRouter, Depends, HTTPException, UploadFile, File
 from app.core.database import get_db
 from app.core.security import get_current_user
+from app.models.orm import User, CoupleSpace, DeviceOTPRequest, IntruderLog
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.future import select
+from sqlalchemy import or_, delete, update
 from pydantic import BaseModel
 from datetime import datetime, timedelta
-import pyotp, secrets, os, shutil
+from app.core.config import settings
+import pyotp, secrets, os, aiofiles, uuid, hashlib
 
 router = APIRouter(prefix="/security", tags=["security"])
 
@@ -26,302 +31,127 @@ class PINVerifyRequest(BaseModel):
     pin: str
 
 class AutoLockRequest(BaseModel):
-    seconds: int  # 15, 30, 60, 120
+    seconds: int
+
+class PreferencesUpdate(BaseModel):
+    stealth_mode: Optional[bool] = None
+    blur_sensitive: Optional[bool] = None
+    hide_activity: Optional[bool] = None
+    ai_personality: Optional[str] = None
+    milestone_alerts: Optional[bool] = None
 
 # ── DEVICE BINDING ───────────────────────────────────────
 
 @router.post("/device/check")
-async def check_device(req: DeviceCheckRequest, db=Depends(get_db), current_user=Depends(get_current_user)):
-    """
-    Check karo device kisi aur account se bind toh nahi hai.
-    Agar hai → block.
-    Agar nahi → bind kar do current user se.
-    """
+async def check_device(req: DeviceCheckRequest, db: AsyncSession = Depends(get_db), cu: User = Depends(get_current_user)):
     device_id = req.device_id
-    user_id = str(current_user["_id"])
-
-    # Check: kya ye device_id kisi DUSRE user ke paas hai?
-    existing = await db.users.find_one({
-        "device_id": device_id,
-        "_id": {"$ne": current_user["_id"]}
-    })
-
+    res = await db.execute(select(User).filter(User.device_id == device_id, User.id != cu.id))
+    existing = res.scalars().first()
     if existing:
-        raise HTTPException(
-            status_code=403,
-            detail="This device is already permanently linked to another account."
-        )
-
-    # Agar current user ka device_id set nahi hai → set karo
-    if not current_user.get("device_id"):
-        await db.users.update_one(
-            {"_id": current_user["_id"]},
-            {"$set": {"device_id": device_id, "device_bound_at": datetime.utcnow()}}
-        )
-        return {"status": "bound", "message": "Device successfully linked to your account."}
-
-    # Agar same device → allow
-    if current_user.get("device_id") == device_id:
-        return {"status": "ok", "message": "Device recognized."}
-
-    # Naya device detected → Partner OTP flow start karo
+        raise HTTPException(status_code=403, detail="This device is already permanently linked to another account.")
+    if not cu.device_id:
+        await db.execute(update(User).filter(User.id == cu.id).values(device_id=device_id, device_bound_at=datetime.utcnow()))
+        await db.commit()
+        return {"status": "bound", "message": "Device successfully linked."}
+    if cu.device_id == device_id:
+        return {"status": "ok"}
     return {"status": "new_device", "message": "New device detected. Partner OTP required."}
 
-
-# ── PARTNER GUARD OTP ────────────────────────────────────
-
 @router.post("/device/request-otp")
-async def request_otp(req: DeviceCheckRequest, db=Depends(get_db), current_user=Depends(get_current_user)):
-    """
-    Naye device se login karne ki request → Partner ke paas OTP jaata hai.
-    """
-    # Partner dhundho
-    couple = await db.couples.find_one({
-        "$or": [
-            {"user1_id": str(current_user["_id"])},
-            {"user2_id": str(current_user["_id"])}
-        ]
-    })
-
-    if not couple:
-        raise HTTPException(400, "No partner linked yet.")
-
-    partner_id = couple["user2_id"] if str(current_user["_id"]) == couple["user1_id"] else couple["user1_id"]
-
-    # OTP generate karo (6 digit, 10 min valid)
+async def request_otp(req: DeviceCheckRequest, db: AsyncSession = Depends(get_db), cu: User = Depends(get_current_user)):
+    if not cu.partner_id: raise HTTPException(400, "No partner linked")
     otp = str(secrets.randbelow(900000) + 100000)
     request_id = secrets.token_hex(16)
-
-    await db.device_otp_requests.insert_one({
-        "request_id": request_id,
-        "requester_id": str(current_user["_id"]),
-        "requester_name": current_user.get("name", "Your partner"),
-        "partner_id": partner_id,
-        "device_id": req.device_id,
-        "otp": otp,
-        "status": "pending",  # pending / allowed / denied
-        "created_at": datetime.utcnow(),
-        "expires_at": datetime.utcnow() + timedelta(minutes=10)
-    })
-
-    # Partner ko notification bhejo (WebSocket se)
+    new_req = DeviceOTPRequest(
+        request_id=request_id, requester_id=cu.id, requester_name=cu.name or "Partner",
+        partner_id=cu.partner_id, device_id=req.device_id, otp=otp,
+        expires_at=datetime.utcnow() + timedelta(minutes=10)
+    )
+    db.add(new_req)
+    await db.commit()
     from app.websocket.manager import manager
-    await manager.send_to_user(partner_id, {
-        "type": "partner_guard",
-        "request_id": request_id,
-        "message": f"{current_user.get('name', 'Your partner')} is trying to login on a new device.",
-        "otp": otp  # Partner ke app mein dikhega
-    })
-
-    return {
-        "status": "otp_sent",
-        "request_id": request_id,
-        "message": "OTP sent to your partner. Ask them to check the app."
-    }
-
+    await manager.send_to_user(cu.partner_id, {"type": "partner_guard", "request_id": request_id, "otp": otp})
+    return {"status": "otp_sent", "request_id": request_id}
 
 @router.post("/device/partner-respond")
-async def partner_respond(req: OTPRespondRequest, db=Depends(get_db), current_user=Depends(get_current_user)):
-    """
-    Partner Allow ya Deny kare.
-    """
-    otp_req = await db.device_otp_requests.find_one({"request_id": req.request_id})
-
-    if not otp_req:
-        raise HTTPException(404, "Request not found.")
-
-    if str(current_user["_id"]) != otp_req["partner_id"]:
-        raise HTTPException(403, "Only the partner can respond.")
-
-    if otp_req["expires_at"] < datetime.utcnow():
-        raise HTTPException(400, "OTP request expired.")
-
+async def partner_respond(req: OTPRespondRequest, db: AsyncSession = Depends(get_db), cu: User = Depends(get_current_user)):
+    res = await db.execute(select(DeviceOTPRequest).filter(DeviceOTPRequest.request_id == req.request_id))
+    otp_req = res.scalars().first()
+    if not otp_req or cu.id != otp_req.partner_id: raise HTTPException(403)
+    from app.websocket.manager import manager
     if req.action == "allow":
-        await db.device_otp_requests.update_one(
-            {"request_id": req.request_id},
-            {"$set": {"status": "allowed"}}
-        )
-        # Requester ka device bind karo
-        await db.users.update_one(
-            {"_id": otp_req["requester_id"]},
-            {"$set": {"device_id": otp_req["device_id"], "device_bound_at": datetime.utcnow()}}
-        )
-        # Requester ko notify karo
-        from app.websocket.manager import manager
-        await manager.send_to_user(otp_req["requester_id"], {
-            "type": "device_approved",
-            "message": "Your partner approved the new device login!"
-        })
-        return {"status": "allowed"}
-
-    elif req.action == "deny":
-        await db.device_otp_requests.update_one(
-            {"request_id": req.request_id},
-            {"$set": {"status": "denied"}}
-        )
-        from app.websocket.manager import manager
-        await manager.send_to_user(otp_req["requester_id"], {
-            "type": "device_denied",
-            "message": "Your partner denied the new device login."
-        })
-        return {"status": "denied"}
-
-    raise HTTPException(400, "Invalid action. Use 'allow' or 'deny'.")
-
-
-@router.get("/device/check-status/{request_id}")
-async def check_otp_status(request_id: str, db=Depends(get_db), current_user=Depends(get_current_user)):
-    """
-    Requester poll kare — partner ne allow kiya ya deny?
-    """
-    otp_req = await db.device_otp_requests.find_one({"request_id": request_id})
-    if not otp_req:
-        raise HTTPException(404, "Request not found.")
-    return {"status": otp_req["status"]}
-
-
-# ── APP LOCK PIN ─────────────────────────────────────────
-
-@router.post("/pin/set")
-async def set_pin(req: PINSetRequest, db=Depends(get_db), current_user=Depends(get_current_user)):
-    """PIN set karo."""
-    import hashlib
-    pin_hash = hashlib.sha256(req.pin.encode()).hexdigest()
-    await db.users.update_one(
-        {"_id": current_user["_id"]},
-        {"$set": {"app_pin": pin_hash, "pin_set_at": datetime.utcnow()}}
-    )
-    return {"status": "ok", "message": "PIN set successfully."}
-
+        await db.execute(update(User).filter(User.id == otp_req.requester_id).values(device_id=otp_req.device_id))
+        await db.execute(update(DeviceOTPRequest).filter(DeviceOTPRequest.request_id == req.request_id).values(status="allowed"))
+        await manager.send_to_user(otp_req.requester_id, {"type": "device_approved"})
+    else:
+        await db.execute(update(DeviceOTPRequest).filter(DeviceOTPRequest.request_id == req.request_id).values(status="denied"))
+        await manager.send_to_user(otp_req.requester_id, {"type": "device_denied"})
+    await db.commit()
+    return {"status": req.action}
 
 @router.post("/pin/verify")
-async def verify_pin(req: PINVerifyRequest, db=Depends(get_db), current_user=Depends(get_current_user)):
-    """PIN verify karo. 3 baar galat → intruder flag."""
-    import hashlib
+async def verify_pin(req: PINVerifyRequest, db: AsyncSession = Depends(get_db), cu: User = Depends(get_current_user)):
     pin_hash = hashlib.sha256(req.pin.encode()).hexdigest()
-
-    if current_user.get("app_pin") != pin_hash:
-        # Failed attempts track karo
-        failed = current_user.get("pin_failed_attempts", 0) + 1
-        await db.users.update_one(
-            {"_id": current_user["_id"]},
-            {"$set": {"pin_failed_attempts": failed}}
-        )
-
+    if cu.app_pin != pin_hash:
+        failed = (cu.pin_failed_attempts or 0) + 1
+        await db.execute(update(User).filter(User.id == cu.id).values(pin_failed_attempts=failed))
         if failed >= 3:
-            # Reset counter + intruder selfie trigger
-            await db.users.update_one(
-                {"_id": current_user["_id"]},
-                {"$set": {"pin_failed_attempts": 0, "intruder_trigger": True}}
-            )
-            return {"status": "wrong", "trigger_selfie": True, "message": "Too many attempts!"}
-
+            await db.execute(update(User).filter(User.id == cu.id).values(pin_failed_attempts=0, intruder_trigger=True))
+            await db.commit()
+            return {"status": "wrong", "trigger_selfie": True}
+        await db.commit()
         return {"status": "wrong", "attempts_left": 3 - failed}
-
-    # Sahi PIN → reset counter
-    await db.users.update_one(
-        {"_id": current_user["_id"]},
-        {"$set": {"pin_failed_attempts": 0, "intruder_trigger": False}}
-    )
-    return {"status": "ok", "message": "PIN correct."}
-
-
-# ── AUTO LOCK SETTINGS ───────────────────────────────────
-
-@router.post("/autolock/set")
-async def set_autolock(req: AutoLockRequest, db=Depends(get_db), current_user=Depends(get_current_user)):
-    """Auto lock time set karo."""
-    await db.users.update_one(
-        {"_id": current_user["_id"]},
-        {"$set": {"auto_lock_seconds": req.seconds}}
-    )
-    return {"status": "ok", "auto_lock_seconds": req.seconds}
-
-
-@router.get("/autolock/get")
-async def get_autolock(db=Depends(get_db), current_user=Depends(get_current_user)):
-    return {"auto_lock_seconds": current_user.get("auto_lock_seconds", 30)}
-
-
-# ── INTRUDER SELFIE ──────────────────────────────────────
-
-INTRUDER_DIR = "./media/intruder"
-os.makedirs(INTRUDER_DIR, exist_ok=True)
+    await db.execute(update(User).filter(User.id == cu.id).values(pin_failed_attempts=0, intruder_trigger=False))
+    await db.commit()
+    return {"status": "ok"}
 
 @router.post("/intruder/upload")
-async def upload_intruder_selfie(
-    file: UploadFile = File(...),
-    db=Depends(get_db),
-    current_user=Depends(get_current_user)
-):
-    """
-    React Native se silent selfie aayegi → save karo → partner ko bhejo.
-    """
-    filename = f"{current_user['_id']}_{int(datetime.utcnow().timestamp())}.jpg"
-    filepath = os.path.join(INTRUDER_DIR, filename)
-
-    with open(filepath, "wb") as f:
-        shutil.copyfileobj(file.file, f)
-
-    # DB mein save karo
-    await db.intruder_logs.insert_one({
-        "user_id": str(current_user["_id"]),
-        "photo": filename,
-        "timestamp": datetime.utcnow()
-    })
-
-    # Partner dhundho aur notify karo
-    couple = await db.couples.find_one({
-        "$or": [
-            {"user1_id": str(current_user["_id"])},
-            {"user2_id": str(current_user["_id"])}
-        ]
-    })
-
-    if couple:
-        partner_id = couple["user2_id"] if str(current_user["_id"]) == couple["user1_id"] else couple["user1_id"]
+async def upload_intruder_selfie(file: UploadFile = File(...), db: AsyncSession = Depends(get_db), cu: User = Depends(get_current_user)):
+    filename = f"{cu.id}_{int(datetime.utcnow().timestamp())}.jpg"
+    path = os.path.join(settings.MEDIA_DIR, "intruder", filename)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    async with aiofiles.open(path, "wb") as f:
+        while chunk := await file.read(1024 * 1024): await f.write(chunk)
+    db.add(IntruderLog(user_id=cu.id, photo=filename))
+    await db.commit()
+    if cu.partner_id:
         from app.websocket.manager import manager
-        await manager.send_to_user(partner_id, {
-            "type": "intruder_alert",
-            "message": "⚠️ Someone tried to open your partner's app 3 times!",
-            "photo_url": f"/api/security/intruder/photo/{filename}",
-            "timestamp": datetime.utcnow().isoformat()
-        })
-
-    return {"status": "ok", "message": "Intruder photo saved and partner notified."}
-
-
-@router.get("/intruder/photo/{filename}")
-async def get_intruder_photo(filename: str, current_user=Depends(get_current_user)):
-    """Intruder photo serve karo."""
-    from fastapi.responses import FileResponse
-    filepath = os.path.join(INTRUDER_DIR, filename)
-    if not os.path.exists(filepath):
-        raise HTTPException(404, "Photo not found.")
-    return FileResponse(filepath)
-
+        await manager.send_to_user(cu.partner_id, {"type": "intruder_alert", "photo_url": f"/api/security/intruder/photo/{filename}"})
+    return {"status": "ok"}
 
 @router.get("/intruder/logs")
-async def get_intruder_logs(db=Depends(get_db), current_user=Depends(get_current_user)):
-    """Apne ya partner ke intruder logs dekho."""
-    couple = await db.couples.find_one({
-        "$or": [
-            {"user1_id": str(current_user["_id"])},
-            {"user2_id": str(current_user["_id"])}
-        ]
-    })
+async def get_intruder_logs(db: AsyncSession = Depends(get_db), cu: User = Depends(get_current_user)):
+    user_ids = [cu.id]
+    if cu.partner_id: user_ids.append(cu.partner_id)
+    res = await db.execute(select(IntruderLog).filter(IntruderLog.user_id.in_(user_ids)).order_by(IntruderLog.timestamp.desc()).limit(20))
+    logs = res.scalars().all()
+    return [{"id": l.id, "photo_url": f"/api/security/intruder/photo/{l.photo}", "timestamp": l.timestamp} for l in logs]
 
-    user_ids = [str(current_user["_id"])]
-    if couple:
-        partner_id = couple["user2_id"] if str(current_user["_id"]) == couple["user1_id"] else couple["user1_id"]
-        user_ids.append(partner_id)
+@router.get("/intruder/photo/{filename}")
+async def get_intruder_photo(filename: str):
+    from fastapi.responses import FileResponse
+    path = os.path.join(settings.MEDIA_DIR, "intruder", filename)
+    if not os.path.exists(path): raise HTTPException(404)
+    return FileResponse(path)
+@router.post("/pin/set")
+async def set_pin(req: PINSetRequest, db: AsyncSession = Depends(get_db), cu: User = Depends(get_current_user)):
+    if not req.pin.isdigit() or len(req.pin) < 4:
+        raise HTTPException(400, "PIN must be 4-6 digits.")
+    pin_hash = hashlib.sha256(req.pin.encode()).hexdigest()
+    await db.execute(update(User).where(User.id == cu.id).values(app_pin=pin_hash, pin_set_at=datetime.utcnow()))
+    await db.commit()
+    return {"status": "ok", "message": "App PIN updated."}
 
-    logs = await db.intruder_logs.find(
-        {"user_id": {"$in": user_ids}}
-    ).sort("timestamp", -1).limit(20).to_list(20)
+@router.patch("/preferences")
+async def update_preferences(req: PreferencesUpdate, db: AsyncSession = Depends(get_db), cu: User = Depends(get_current_user)):
+    update_data = req.dict(exclude_unset=True)
+    if not update_data: return {"status": "no_changes"}
+    await db.execute(update(User).where(User.id == cu.id).values(**update_data))
+    await db.commit()
+    return {"status": "ok", "preferences": update_data}
 
-    for log in logs:
-        log["_id"] = str(log["_id"])
-        log["photo_url"] = f"/api/security/intruder/photo/{log['photo']}"
-
-    return logs
+@router.patch("/autolock")
+async def update_autolock(req: AutoLockRequest, db: AsyncSession = Depends(get_db), cu: User = Depends(get_current_user)):
+    await db.execute(update(User).where(User.id == cu.id).values(auto_lock_seconds=req.seconds))
+    await db.commit()
+    return {"status": "ok", "seconds": req.seconds}
