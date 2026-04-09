@@ -1,0 +1,28 @@
+# Paxly OS Global GitIgnore
+# -------------------------
+
+# Python
+**/venv/
+**/__pycache__/
+*.py[cod]
+*$py.class
+**/.pytest_cache/
+**/.env
+**/*.env
+backend/storage/
+backend/media/
+
+# JavaScript / Node
+**/node_modules/
+**/dist/
+**/build/
+**/.vercel/
+**/.next/
+web/.env
+web/.env.local
+
+# Project Specific
+paxly_history.json
+*.log
+.DS_Store
+Thumbs.db
