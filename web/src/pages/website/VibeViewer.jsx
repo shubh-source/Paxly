@@ -1,31 +1,26 @@
+import { useState, useEffect } from 'react';
 import { useParams } from 'react-router-dom';
 import axios from 'axios';
 import GiftReveal from '../../components/ui/GiftReveal';
-
 export default function VibeViewer({ previewPage }) {
   const { id } = useParams();
   const [page, setPage] = useState(previewPage || null);
   const [loading, setLoading] = useState(!previewPage);
-
   useEffect(() => {
     if (!previewPage && id) {
       axios.get(`/api/website/my-site`).then(res => setPage(res.data)).finally(() => setLoading(false));
     }
   }, [id, previewPage]);
-
   if (loading) return <div className="page center"><div className="loader" /></div>;
   if (!page) return <div className="page center">Website not found.</div>;
-
   const onOpen = async () => {
     try {
       await axios.post(`/api/website/${page.id}/open`);
       setPage({ ...page, is_opened: true });
-    } catch {}
+    } catch { }
   };
-
   const { blueprint, music_url, is_opened } = page;
   const { theme_name, colors, font_pair, animations, blocks } = blueprint;
-
   // Render components based on block type
   const renderBlock = (block, idx) => {
     switch (block.type) {
@@ -59,52 +54,47 @@ export default function VibeViewer({ previewPage }) {
       case 'memory_grid':
         return (
           <section key={idx} style={{ padding: '80px 20px' }}>
-             <h2 style={{ textAlign: 'center', marginBottom: 40, color: colors.accent, fontFamily: font_pair.heading }}>Our Moments</h2>
-             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(250px, 1fr))', gap: 20, maxWidth: 1000, margin: '0 auto' }}>
-               {[1, 2, 3].map(i => (
-                 <div key={i} className="glass-card" style={{ height: 300, background: `${colors.secondary}22`, borderRadius: 16, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '3rem' }}>
-                   📸
-                 </div>
-               ))}
-             </div>
+            <h2 style={{ textAlign: 'center', marginBottom: 40, color: colors.accent, fontFamily: font_pair.heading }}>Our Moments</h2>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(250px, 1fr))', gap: 20, maxWidth: 1000, margin: '0 auto' }}>
+              {[1, 2, 3].map(i => (
+                <div key={i} className="glass-card" style={{ height: 300, background: `${colors.secondary}22`, borderRadius: 16, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '3rem' }}>
+                  📸
+                </div>
+              ))}
+            </div>
           </section>
         );
       default:
         return null;
     }
   };
-
   return (
     <>
       {!is_opened && <GiftReveal onOpen={onOpen} variant="fullscreen" title={`A special surprise from your partner!`} />}
-      <div className={`vibe-theme-${animations}`} style={{ 
-        background: colors.bg, 
-        color: colors.text, 
-        minHeight: '100vh', 
+      <div className={`vibe-theme-${animations}`} style={{
+        background: colors.bg,
+        color: colors.text,
+        minHeight: '100vh',
         fontFamily: font_pair.body,
         scrollBehavior: 'smooth',
         visibility: !is_opened ? 'hidden' : 'visible'
       }}>
-      {/* Background Ambience */}
-      <div style={{ position: 'fixed', inset: 0, background: `radial-gradient(circle at top right, ${colors.primary}22, transparent), radial-gradient(circle at bottom left, ${colors.secondary}22, transparent)`, pointerEvents: 'none', zIndex: 0 }} />
-      
-      <div style={{ position: 'relative', zIndex: 1 }}>
-        {blocks.map((block, i) => renderBlock(block, i))}
-      </div>
-
-      <footer style={{ padding: '60px 20px', textAlign: 'center', opacity: 0.5, fontSize: '0.8rem' }}>
-        Built with ❤️ on Paxly · {theme_name} Theme
-      </footer>
-
-      {music_url && (
-        <div style={{ position: 'fixed', bottom: 20, right: 20, z_index: 100 }}>
-          <button className="glass-card" style={{ padding: '10px 20px', borderRadius: 99, border: `1px solid ${colors.accent}44`, color: colors.text }}>
-            🎵 Playing your Vibe
-          </button>
+        {/* Background Ambience */}
+        <div style={{ position: 'fixed', inset: 0, background: `radial-gradient(circle at top right, ${colors.primary}22, transparent), radial-gradient(circle at bottom left, ${colors.secondary}22, transparent)`, pointerEvents: 'none', zIndex: 0 }} />
+        <div style={{ position: 'relative', zIndex: 1 }}>
+          {blocks.map((block, i) => renderBlock(block, i))}
         </div>
-      )}
-
-      <style>{`
+        <footer style={{ padding: '60px 20px', textAlign: 'center', opacity: 0.5, fontSize: '0.8rem' }}>
+          Built with ❤️ on Paxly · {theme_name} Theme
+        </footer>
+        {music_url && (
+          <div style={{ position: 'fixed', bottom: 20, right: 20, zIndex: 100 }}>
+            <button className="glass-card" style={{ padding: '10px 20px', borderRadius: 99, border: `1px solid ${colors.accent}44`, color: colors.text }}>
+              🎵 Playing your Vibe
+            </button>
+          </div>
+        )}
+        <style>{`
         .glass-card { transition: all 0.3s ease; }
         .glass-card:hover { transform: translateY(-5px); border-color: ${colors.accent}; }
         
@@ -116,15 +106,14 @@ export default function VibeViewer({ previewPage }) {
           from { background: ${colors.bg}; } 
           to { background: ${colors.primary}44; } 
         }
-
         .loader { border: 3px solid #222; border-top: 3px solid ${colors.accent}; border-radius: 50%; width: 30px; height: 30px; animation: spin 1s linear infinite; }
         @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
       `}</style>
-
-      {/* Font Injection */}
+        {/* Font Injection */}
       <style>{`
         @import url('https://fonts.googleapis.com/css2?family=${font_pair.heading.replace(/ /g, '+')}&family=${font_pair.body.replace(/ /g, '+')}&display=swap');
       `}</style>
+      </div>
     </>
   );
 }

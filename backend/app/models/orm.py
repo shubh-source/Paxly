@@ -146,6 +146,30 @@ class Product(Base):
     created_at = Column(DateTime, default=datetime.utcnow)
     created_by = Column(String)
 
+class Order(Base):
+    __tablename__ = "orders"
+    id = Column(String, primary_key=True)
+    couple_space_id = Column(String, index=True)
+    buyer_id = Column(String)
+    buyer_name = Column(String)
+    product_id = Column(String)
+    product_name = Column(String)
+    product_emoji = Column(String)
+    quantity = Column(Integer, default=1)
+    amount = Column(Float)
+    delivery_address = Column(Text)
+    gift_message = Column(Text, nullable=True)
+    is_surprise = Column(Boolean, default=False)
+    status = Column(String, default="pending") # pending | shipped | delivered
+    created_at = Column(DateTime, default=datetime.utcnow)
+
+class Wishlist(Base):
+    __tablename__ = "wishlist"
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    user_id = Column(String, index=True)
+    product_id = Column(String)
+    created_at = Column(DateTime, default=datetime.utcnow)
+
 class Notification(Base):
     __tablename__ = "notifications"
     id = Column(Integer, primary_key=True, autoincrement=True)
@@ -157,7 +181,7 @@ class Notification(Base):
     read = Column(Boolean, default=False)
     created_at = Column(DateTime, default=datetime.utcnow)
 
-class PushSubscriptionModel(Base):
+class PushSubscription(Base):
     __tablename__ = "push_subscriptions"
     user_id = Column(String, primary_key=True)
     endpoint = Column(Text)

@@ -1,4 +1,5 @@
 from fastapi import APIRouter, Depends, HTTPException, UploadFile, File
+from typing import Optional
 from app.core.database import get_db
 from app.core.security import get_current_user
 from app.models.orm import User, CoupleSpace, DeviceOTPRequest, IntruderLog

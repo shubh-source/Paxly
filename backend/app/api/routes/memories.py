@@ -27,11 +27,15 @@ async def get_memories(cu: User = Depends(get_current_user), db: AsyncSession = 
     )
     mems = result.scalars().all()
     
+    mems = result.scalars().all()
+    
     # Fetch privacy setting
     space_res = await db.execute(select(CoupleSpace).filter(CoupleSpace.id == space_id))
     space = space_res.scalars().first()
     allow_download = space.allow_media_save if space else True
 
+    users_cache = {}
+    res_list = []
     for m in mems:
         if m.created_by not in users_cache:
             u_res = await db.execute(select(User).filter(User.id == m.created_by))

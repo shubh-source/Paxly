@@ -14,7 +14,7 @@ router = APIRouter(prefix="/dates", tags=["Dates"])
 class AnniversaryCreate(BaseModel):
     title: str
     date: str  # YYYY-MM-DD
-    icon: Optional[str] = "❤️"
+    type: Optional[str] = "anniversary" # anniversary | birthday | first_date
 
 @router.post("/")
 async def create_anniversary(data: AnniversaryCreate, cu: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
@@ -25,7 +25,7 @@ async def create_anniversary(data: AnniversaryCreate, cu: User = Depends(get_cur
         couple_space_id=cu.couple_space_id,
         title=data.title,
         date=data.date,
-        icon=data.icon,
+        type=data.type,
     )
     db.add(new_ann)
     await db.commit()

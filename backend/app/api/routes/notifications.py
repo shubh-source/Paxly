@@ -1,10 +1,13 @@
 from fastapi import APIRouter, HTTPException, Depends
-from datetime import datetime
-from bson import ObjectId
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.future import select
+from sqlalchemy import update, delete
+from app.models.orm import User, Notification, PushSubscription as PushSubscriptionModel
 from app.core.security import get_current_user
-from app.core.database import db
+from app.core.database import get_db
 from pydantic import BaseModel
-from typing import Optional
+from typing import List, Optional
+from datetime import datetime
 
 router = APIRouter(prefix="/notifications", tags=["Notifications"])
 
@@ -12,13 +15,8 @@ class PushSubscription(BaseModel):
     endpoint: str
     keys: dict
 
-def serialize(doc):
-    if doc:
-        doc["id"] = str(doc.pop("_id"))
-    return doc
-
 @router.post("/subscribe")
-async def subscribe(data: PushSubscription, cu=Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+async def subscribe(data: PushSubscription, cu: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
     result = await db.execute(select(PushSubscriptionModel).where(PushSubscriptionModel.user_id == cu.id))
     sub = result.scalar_one_or_none()
     

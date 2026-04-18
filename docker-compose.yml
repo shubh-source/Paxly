@@ -1,0 +1,60 @@
+services:
+  db:
+      image: postgres:15-alpine
+      container_name: paxly_db
+      restart: always
+      environment:
+        POSTGRES_USER: ${POSTGRES_USER:-postgres}
+        POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+        POSTGRES_DB: ${POSTGRES_DB:-paxly}
+      volumes:
+        - postgres_data:/var/lib/postgresql/data
+      expose:
+        - "5432"
+
+  backend:
+      build: ./backend
+      container_name: paxly_backend
+      restart: always
+      environment:
+        DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@db:5432/${POSTGRES_DB:-paxly}
+        SECRET_KEY: ${SECRET_KEY}
+        ENCRYPTION_KEY: ${ENCRYPTION_KEY}
+        GROQ_API_KEY: ${GROQ_API_KEY}
+        RAZORPAY_KEY_ID: ${RAZORPAY_KEY_ID}
+        RAZORPAY_KEY_SECRET: ${RAZORPAY_KEY_SECRET}
+        # Production URLs (Important for CORS/WebSockets)
+        FRONTEND_URL: ${FRONTEND_URL:-http://localhost}
+        BACKEND_URL: ${BACKEND_URL:-http://localhost}
+      depends_on:
+        - db
+      volumes:
+        - paxly_media:/app/media
+      expose:
+        - "8000"
+
+  frontend_builder:
+      build: ./web
+      container_name: paxly_frontend_builder
+      restart: "no"
+      volumes:
+        - frontend_build:/shared_dist
+
+  nginx:
+      image: nginx:alpine
+      container_name: paxly_citadel_gateway
+      restart: always
+      ports:
+        - "80:80"
+      volumes:
+        - ./nginx.conf:/etc/nginx/nginx.conf:ro
+        - frontend_build:/usr/share/nginx/html:ro
+        - paxly_media:/app/media:ro
+      depends_on:
+        - frontend_builder
+        - backend
+
+volumes:
+  postgres_data:
+  paxly_media:
+  frontend_build:

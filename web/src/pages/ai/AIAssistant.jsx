@@ -40,6 +40,7 @@ export default function AIAssistant() {
 
       <div style={{ flex:1, overflowY:'auto', padding:'14px 16px' }}>
         {msgs.length === 0 && (
+          <>
             <Link to="/ai/lab" className="btn btn-p" style={{ marginBottom: 16, padding: '14px', borderRadius: 16, textDecoration: 'none', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 10 }}>
               <span style={{ fontSize: '1.4rem' }}>✨</span>
               <div style={{ textAlign: 'left' }}>
@@ -51,6 +52,7 @@ export default function AIAssistant() {
             <div style={{ display:'flex', flexDirection:'column', gap:8 }}>
               {QUICK.map(q => <button key={q} onClick={() => send(q)} className="btn btn-s" style={{ fontSize:'0.84rem', justifyContent:'flex-start' }}>{q}</button>)}
             </div>
+          </>
         )}
         {msgs.map((m,i) => (
           <div key={i} style={{ marginBottom:14, display:'flex', flexDirection:'column', alignItems: m.role==='user'?'flex-end':'flex-start' }}>
