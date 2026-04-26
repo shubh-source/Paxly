@@ -8,11 +8,7 @@ class WSService {
 
   connect(token) {
     this.token = token;
-    const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-    const host = window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1' 
-                 ? 'localhost:8000' 
-                 : window.location.host;
-    const wsUrl = `${protocol}//${host}/ws?token=${token}`;
+    const wsUrl = `ws://localhost:8000/ws?token=${token}`;
     this.ws = new WebSocket(wsUrl);
 
     this.ws.onopen = () => {
@@ -30,12 +26,8 @@ class WSService {
     this.ws.onclose = () => {
       console.log('🔌 WebSocket disconnected');
       this.emit('disconnected', {});
-      // Auto reconnect after 3s if we still have a token (didn't logout)
-      if (this.token) {
-        this.reconnectTimer = setTimeout(() => {
-          if (this.token) this.connect(this.token);
-        }, 3000);
-      }
+      // Auto reconnect after 3s
+      this.reconnectTimer = setTimeout(() => this.connect(this.token), 3000);
     };
 
     this.ws.onerror = (e) => console.error('WS Error:', e);

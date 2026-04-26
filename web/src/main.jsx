@@ -82,6 +82,8 @@ createRoot(document.getElementById('root')).render(
           <Route path="/shop/checkout" element={<Guard needsPartner><Checkout /></Guard>} />
           <Route path="/voice"         element={<Guard needsPartner><VoiceNotes /></Guard>} />
           <Route path="/shop/success"  element={<Guard needsPartner><OrderSuccess /></Guard>} />
+
+          <Route path="/ai/lab"     element={<Guard needsPartner><AILab /></Guard>} />
           
           <Route path="/website/vibe" element={<Guard needsPartner><VibeEditor /></Guard>} />
           <Route path="/website/:id"   element={<Guard needsPartner><VibeViewer /></Guard>} />

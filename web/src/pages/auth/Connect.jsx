@@ -59,7 +59,6 @@ export default function Connect() {
     if (!enterCode.trim()) return setErr('Enter a code.');
     setLoading(true); setErr('');
     try {
-      // Using axios directly for now to ensure consistency with the file's current style
       const { data } = await api.post('/couple/invite/send', { code: enterCode.trim().toUpperCase() });
       if (data.status === 'connected') {
         setStatus('connected');
@@ -69,7 +68,7 @@ export default function Connect() {
         setTargetName(data.target_name);
         setStatus('waiting');
       }
-    } catch (ex) { setErr(ex.response?.data?.message || ex.response?.data?.detail || 'Error linking.'); }
+    } catch (ex) { setErr(ex.response?.data?.detail || 'Error.'); }
     finally { setLoading(false); }
   };
 
