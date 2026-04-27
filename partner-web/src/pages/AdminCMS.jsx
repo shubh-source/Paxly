@@ -26,9 +26,9 @@ const AdminCMS = () => {
     if (loading) return <div className="p-10">Loading configuration...</div>;
 
     const sections = [
-        { title: 'App Branding', key: 'app_name', label: 'App Name', placeholder: 'Paxly' },
+        { title: 'App Branding', key: 'app_name', label: 'App Name', placeholder: 'Vlynxly' },
         { title: 'Branding', key: 'app_slogan', label: 'App Slogan', placeholder: 'Private Spaces for Private People' },
-        { title: 'Support', key: 'support_email', label: 'Support Email', placeholder: 'support@paxly.app' },
+        { title: 'Support', key: 'support_email', label: 'Support Email', placeholder: 'support@vlynxly.app' },
         { title: 'Legal', key: 'terms_policy', label: 'Terms of Service', type: 'textarea' },
         { title: 'Legal', key: 'privacy_policy', label: 'Privacy Policy', type: 'textarea' },
     ];

@@ -23,7 +23,7 @@ async def lifespan(app: FastAPI):
     yield
     await engine.dispose()
 
-app = FastAPI(title="Paxly Fortress API", version="1.1.0", lifespan=lifespan)
+app = FastAPI(title="Vlynxly Fortress API", version="1.1.0", lifespan=lifespan)
 
 # --- THE FORTRESS MIDDLEWARE ---
 @app.middleware("http")

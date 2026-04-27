@@ -83,7 +83,7 @@ const AdminPayouts = () => {
                 <td className="p-6 text-sm">₹{b.amount}</td>
                 <td className="p-6">
                   <span className="text-primary font-bold">₹{b.net}</span>
-                  <p className="text-[10px] text-text-muted font-bold">Paxly Fee: ₹{b.commission}</p>
+                  <p className="text-[10px] text-text-muted font-bold">Vlynxly Fee: ₹{b.commission}</p>
                 </td>
                 <td className="p-6 uppercase">
                   <div className="flex items-center gap-2">

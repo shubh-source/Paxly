@@ -1,4 +1,4 @@
-# Relationship OS v2 — Full Stack MVP
+# Vlynxly v2 — Full Stack MVP
 
 > Python + FastAPI backend · React web · React Native mobile · WebRTC calls · No Firebase
 

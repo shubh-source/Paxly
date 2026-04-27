@@ -11,7 +11,7 @@ export function Welcome() {
   return (
     <SafeAreaView style={[st.container, { justifyContent:'center', alignItems:'center', padding:S.lg }]}>
       <View style={{ width:64, height:64, borderRadius:32, borderWidth:1, borderColor:'rgba(201,169,110,0.3)', alignItems:'center', justifyContent:'center', marginBottom:S.xl }}><Text style={{ fontSize:26 }}>🔒</Text></View>
-      <Text style={st.bigTitle}>Relationship OS</Text>
+      <Text style={st.bigTitle}>Vlynxly</Text>
       <Text style={st.subtitle}>Your private space for two.{'\n'}No distractions. No feeds.{'\n'}Just you and your person.</Text>
       <TouchableOpacity style={[st.btnP, st.full, { marginBottom:10 }]} onPress={() => r.push('/signup')}><Text style={st.btnPTxt}>Get Started</Text></TouchableOpacity>
       <TouchableOpacity style={[st.btnS, st.full]} onPress={() => r.push('/login')}><Text style={st.btnSTxt}>Log In</Text></TouchableOpacity>
@@ -93,7 +93,7 @@ export function Connect() {
   const [loading, setLoading] = useState(false);
 
   const doGen = async () => { setLoading(true); try { const d = await generateInvite(); setGenerated(d.code); } catch(ex){ Alert.alert('Error', ex.response?.data?.detail||'Error'); } finally { setLoading(false); } };
-  const doShare = () => Share.share({ message:`Join me on Relationship OS 🔒\nCode: ${generated}` });
+  const doShare = () => Share.share({ message:`Join me on Vlynxly 🔒\nCode: ${generated}` });
   const doAccept = async () => {
     if (!code.trim()) return Alert.alert('Error','Enter a code.');
     setLoading(true);

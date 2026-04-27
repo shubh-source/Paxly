@@ -33,7 +33,7 @@ const Login = () => {
   return (
     <div className="flex flex-col items-center justify-center min-h-screen px-4 bg-[#0f0f13]">
       <div className="w-full max-w-md glass p-8 fade-in">
-        <h1 className="text-3xl font-bold text-center mb-2">Paxly Partner</h1>
+        <h1 className="text-3xl font-bold text-center mb-2">Vlynxly Partner</h1>
         <p className="text-center text-muted mb-8">Sign in to manage your theatre business</p>
 
         {error && <div className="bg-red-500/10 border border-red-500/50 text-red-500 p-3 rounded-lg mb-6 text-sm">{error}</div>}

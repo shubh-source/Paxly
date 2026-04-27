@@ -3,7 +3,7 @@ from typing import Optional
 
 class Settings(BaseSettings):
     # Database
-    DATABASE_URL: str = "postgresql+asyncpg://postgres:postgres@localhost:5432/paxly"
+    DATABASE_URL: str = "postgresql+asyncpg://postgres:postgres@localhost:5432/vlynxly"
 
     # Security
     SECRET_KEY: str = "change-this-secret-key"
@@ -27,7 +27,7 @@ class Settings(BaseSettings):
     SMTP_PASS: str = ""
 
     # App
-    APP_NAME: str = "Paxly"
+    APP_NAME: str = "Vlynxly"
     FRONTEND_URL: str = "http://localhost:3000"
     BACKEND_URL: str = "http://localhost:8000"
 

@@ -39,7 +39,7 @@ const Navbar = () => {
     <nav className="w-full md:w-64 bg-card-bg md:min-h-screen p-6 border-r border-white/5">
       <div className="flex items-center gap-3 mb-10">
         <div className="w-10 h-10 bg-gradient-to-br from-primary to-accent rounded-xl flex items-center justify-center text-xl font-bold">P</div>
-        <span className="text-xl font-bold tracking-tight">Paxly <span className="text-primary">Ops</span></span>
+        <span className="text-xl font-bold tracking-tight">Vlynxly <span className="text-primary">Ops</span></span>
       </div>
 
       <div className="flex flex-col gap-6">

@@ -30,7 +30,7 @@ const Profile = () => {
   return (
     <div className="fade-in max-w-2xl mx-auto py-10">
       <h1 className="text-3xl font-bold mb-2">Business Identity</h1>
-      <p className="text-text-muted mb-10">Manage where Paxly sends your earnings after each booking.</p>
+      <p className="text-text-muted mb-10">Manage where Vlynxly sends your earnings after each booking.</p>
 
       <form onSubmit={handleUpdate} className="glass p-8 space-y-8">
         <div>
@@ -96,7 +96,7 @@ const Profile = () => {
       <div className="mt-8 p-6 bg-primary/10 border border-primary/20 rounded-2xl flex gap-4">
         <span className="text-2xl">🛡️</span>
         <div className="text-xs leading-relaxed text-text-muted">
-          Your banking details are encrypted and used only for automated payouts. Paxly never shares this data with customers or third parties.
+          Your banking details are encrypted and used only for automated payouts. Vlynxly never shares this data with customers or third parties.
         </div>
       </div>
     </div>

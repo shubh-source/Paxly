@@ -33,7 +33,7 @@ const AdminTheatres = () => {
     <div className="fade-in">
       <header className="mb-10">
         <h1 className="text-3xl font-bold mb-2">Theatre Approvals</h1>
-        <p className="text-text-muted">Review and authorize new theatre listings for the Paxly App.</p>
+        <p className="text-text-muted">Review and authorize new theatre listings for the Vlynxly App.</p>
       </header>
 
       <div className="glass overflow-hidden">
